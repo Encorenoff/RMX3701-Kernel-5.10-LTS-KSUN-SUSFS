@@ -6,7 +6,7 @@ on:
       ksun_ref:
         description: "KernelSU-Next branch/tag/commit"
         required: false
-        default: "dev"
+        default: "5fcb1bab"
       susfs_branch:
         description: "simonpunk/susfs4ksu branch/commit"
         required: false
@@ -169,7 +169,7 @@ jobs:
             "$GITHUB_WORKSPACE/work/susfs4ksu" \
             "$GITHUB_WORKSPACE/work/kernel_patches" \
             "$GITHUB_WORKSPACE/work/apply_kernel_compat.py" \
-            "${{ inputs.ksun_ref || 'dev' }}"
+            "${{ inputs.ksun_ref || '5fcb1bab' }}"
 
       - name: Step 4 — Apply Gaming, Battery, F2FS & BBRv3 Optimizations
         if: ${{ github.event_name == 'push' || inputs.enable_optimizations != false }}

@@ -8,7 +8,7 @@ COMMON_DIR="$KERNEL_PLATFORM_DIR/common"
 SUSFS_DIR="$2"
 KERNEL_PATCHES_DIR="$3"
 COMPAT_PY="$4"
-KSUN_REF="${5:-dev}"
+KSUN_REF="${5:-5fcb1bab}"
 
 echo "=== Step A: Add KernelSU-Next ($KSUN_REF) ==="
 cd "$KERNEL_PLATFORM_DIR"
