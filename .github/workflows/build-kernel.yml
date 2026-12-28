@@ -28,6 +28,7 @@ on:
       - "configs/**"
       - "scripts/**"
       - "patches/**"
+      - "resolved_conflicts/**"
       - ".github/workflows/build-kernel.yml"
 
 permissions:
@@ -67,9 +68,9 @@ jobs:
             libelf-dev libssl-dev libncurses-dev zlib1g-dev liblz4-tool \
             libxml2-utils rsync unzip dwarves file python3 ccache jq bc dos2unix kmod libdw-dev elfutils pigz zip
 
-      - name: Cache CLO Toolchains (clang-r416183c & kernel-build-tools)
+      - name: Restore CLO Toolchains (clang-r416183c & kernel-build-tools)
         id: cache-tc
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: |
             toolchain/clang
@@ -97,6 +98,15 @@ jobs:
           ls -la toolchain/clang/clang-r416183*/bin/clang
           ls -la toolchain/build-tools/linux-x86/bin/pahole
 
+      - name: Save CLO Toolchains Cache Immediately
+        if: steps.cache-tc.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            toolchain/clang
+            toolchain/build-tools
+          key: clo-waipio-5.10-clang-r416183c-0fc3d01a-bt-10ab7831
+
       - name: Restore ccache
         uses: actions/cache@v4
         with:
@@ -111,8 +121,8 @@ jobs:
           set -euo pipefail
           mkdir -p work/kernel_platform
 
-          echo "=== Cloning OnePlusOSS android_kernel_common_oneplus_sm8475 (blobless) ==="
-          git clone --filter=blob:none --branch oneplus/sm8475_b_16.0.0_ace_2 --single-branch \
+          echo "=== Cloning OnePlusOSS android_kernel_common_oneplus_sm8475 (depth=50) ==="
+          git clone --depth=50 --branch oneplus/sm8475_b_16.0.0_ace_2 --single-branch \
             https://github.com/OnePlusOSS/android_kernel_common_oneplus_sm8475.git work/kernel_platform/common
 
           echo "=== Cloning simonpunk/susfs4ksu (${{ inputs.susfs_branch || 'gki-android12-5.10' }}) ==="
@@ -287,6 +297,7 @@ jobs:
           path: |
             release/
             upstream_merge_report.txt
+            upstream_conflicts.diff
             optimization_report.txt
             verify_report.txt
             build.log
