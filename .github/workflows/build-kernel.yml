@@ -1,0 +1,308 @@
+name: Build RMX3701 5.10.276 LTS + KSUN + SUSFS
+
+on:
+  workflow_dispatch:
+    inputs:
+      ksun_ref:
+        description: "KernelSU-Next branch/tag/commit"
+        required: false
+        default: "dev"
+      susfs_branch:
+        description: "simonpunk/susfs4ksu branch/commit"
+        required: false
+        default: "gki-android12-5.10"
+      enable_optimizations:
+        description: "Apply curated gaming/battery/F2FS/BBRv3 optimization patches"
+        required: false
+        type: boolean
+        default: true
+      kmi_warn_only:
+        description: "Warn only on KMI CRC mismatch (keep false for release!)"
+        required: false
+        type: boolean
+        default: false
+  push:
+    branches:
+      - main
+    paths:
+      - "configs/**"
+      - "scripts/**"
+      - "patches/**"
+      - ".github/workflows/build-kernel.yml"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - name: Free Runner Disk Space & Add Swap
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /opt/hostedtoolcache/CodeQL /usr/share/swift || true
+          sudo docker image prune --all --force || true
+          if [ "$(swapon --show | wc -l)" -eq 0 ]; then
+            sudo fallocate -l 10G /mnt/swapfile || sudo dd if=/dev/zero of=/mnt/swapfile bs=1M count=10240
+            sudo chmod 600 /mnt/swapfile
+            sudo mkswap /mnt/swapfile
+            sudo swapon /mnt/swapfile
+          fi
+          df -h
+          free -h
+
+      - name: Checkout Builder Repo
+        uses: actions/checkout@v4
+
+      - name: Install Build Dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo rm -f /etc/apt/sources.list.d/*microsoft*.list /etc/apt/sources.list.d/*azure*.list || true
+          sudo apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            git curl ca-certificates build-essential flex bison \
+            libelf-dev libssl-dev libncurses-dev zlib1g-dev liblz4-tool \
+            libxml2-utils rsync unzip dwarves file python3 ccache jq bc dos2unix kmod libdw-dev elfutils pigz zip
+
+      - name: Cache CLO Toolchains (clang-r416183c & kernel-build-tools)
+        id: cache-tc
+        uses: actions/cache@v4
+        with:
+          path: |
+            toolchain/clang
+            toolchain/build-tools
+          key: clo-waipio-5.10-clang-r416183c-0fc3d01a-bt-10ab7831
+
+      - name: Fetch CLO Toolchains (if cache miss)
+        if: steps.cache-tc.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p toolchain/clang toolchain/build-tools
+          git init toolchain/clang
+          git -C toolchain/clang remote add origin https://git.codelinaro.org/clo/la/kernelplatform/prebuilts-master/clang/host/linux-x86
+          git -C toolchain/clang fetch --depth=1 origin 0fc3d01a780023469b7acc18c56a9cf5099a6d6c
+          git -C toolchain/clang checkout --detach FETCH_HEAD
+          rm -rf toolchain/clang/.git
+
+          git init toolchain/build-tools
+          git -C toolchain/build-tools remote add origin https://git.codelinaro.org/clo/la/kernel/prebuilts/build-tools
+          git -C toolchain/build-tools fetch --depth=1 origin 10ab783184f77d3ea15bf666426a7138b0f62bfc
+          git -C toolchain/build-tools checkout --detach FETCH_HEAD
+          rm -rf toolchain/build-tools/.git
+
+          ls -la toolchain/clang/clang-r416183*/bin/clang
+          ls -la toolchain/build-tools/linux-x86/bin/pahole
+
+      - name: Restore ccache
+        uses: actions/cache@v4
+        with:
+          path: .ccache
+          key: ccache-rmx3701-5.10-${{ github.sha }}
+          restore-keys: |
+            ccache-rmx3701-5.10-
+
+      - name: Clone Base Kernel (OnePlusOSS sm8475_b_16.0.0_ace_2) & Dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p work/kernel_platform
+
+          echo "=== Cloning OnePlusOSS android_kernel_common_oneplus_sm8475 (blobless) ==="
+          git clone --filter=blob:none --branch oneplus/sm8475_b_16.0.0_ace_2 --single-branch \
+            https://github.com/OnePlusOSS/android_kernel_common_oneplus_sm8475.git work/kernel_platform/common
+
+          echo "=== Cloning simonpunk/susfs4ksu (${{ inputs.susfs_branch || 'gki-android12-5.10' }}) ==="
+          git clone --depth=1 --branch "${{ inputs.susfs_branch || 'gki-android12-5.10' }}" \
+            https://gitlab.com/simonpunk/susfs4ksu.git work/susfs4ksu
+
+          echo "=== Cloning WildKernels/kernel_patches ==="
+          git clone --depth=1 --branch main https://github.com/WildKernels/kernel_patches.git work/kernel_patches
+
+          echo "=== Fetching WildKernels apply_kernel_compat.py ==="
+          curl -fsSL https://raw.githubusercontent.com/WildKernels/OnePlus_KernelSU_SUSFS/main/scripts/kernel_fix_patches/apply_kernel_compat.py \
+            -o work/apply_kernel_compat.py
+
+          echo "=== Cloning WildKernels/AnyKernel3 ==="
+          git clone --depth=1 https://github.com/WildKernels/AnyKernel3.git work/AnyKernel3
+
+          dos2unix scripts/*.sh scripts/*.py anykernel/anykernel.sh 2>/dev/null || true
+          chmod +x scripts/*.sh scripts/*.py
+
+      - name: Step 1 — Upstream Merge (5.10.236 -> 5.10.276 LTS)
+        id: upstream
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash scripts/upstream_merge.sh "$GITHUB_WORKSPACE/work/kernel_platform/common" "$GITHUB_WORKSPACE/upstream_merge_report.txt"
+
+      - name: Step 2 — Apply Any Custom Local Patches (patches/*.patch)
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$GITHUB_WORKSPACE/work/kernel_platform/common"
+          shopt -s nullglob
+          for p in "$GITHUB_WORKSPACE"/patches/*.patch; do
+            echo "Applying local patch: $(basename "$p")"
+            patch -p1 --forward --batch < "$p"
+          done
+
+      - name: Step 3 — Integrate KernelSU-Next & SUSFS v2.4.0
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash scripts/apply_ksun_susfs.sh \
+            "$GITHUB_WORKSPACE/work/kernel_platform" \
+            "$GITHUB_WORKSPACE/work/susfs4ksu" \
+            "$GITHUB_WORKSPACE/work/kernel_patches" \
+            "$GITHUB_WORKSPACE/work/apply_kernel_compat.py" \
+            "${{ inputs.ksun_ref || 'dev' }}"
+
+      - name: Step 4 — Apply Gaming, Battery, F2FS & BBRv3 Optimizations
+        if: ${{ github.event_name == 'push' || inputs.enable_optimizations != false }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash scripts/apply_optimizations.sh \
+            "$GITHUB_WORKSPACE/work/kernel_platform/common" \
+            "$GITHUB_WORKSPACE/work/kernel_patches" \
+            "$GITHUB_WORKSPACE/optimization_report.txt"
+
+      - name: Step 5 — Configure & Compile Kernel (Clang 12.0.5 + ThinLTO)
+        shell: bash
+        run: |
+          set -euo pipefail
+          COMMON="$GITHUB_WORKSPACE/work/kernel_platform/common"
+          OUT="$COMMON/out"
+          mkdir -p "$OUT" "$GITHUB_WORKSPACE/.ccache"
+
+          CLANG_BIN="$(echo "$GITHUB_WORKSPACE"/toolchain/clang/clang-r416183*/bin | awk '{print $1}')"
+          BT_BIN="$GITHUB_WORKSPACE/toolchain/build-tools/linux-x86/bin"
+          export PATH="$CLANG_BIN:$BT_BIN:$PATH"
+
+          echo "Using clang: $(which clang)"
+          clang --version | head -n 2
+          echo "Using pahole: $(which pahole)"
+
+          export CCACHE_DIR="$GITHUB_WORKSPACE/.ccache"
+          export CCACHE_BASEDIR="$GITHUB_WORKSPACE"
+          export CCACHE_MAXSIZE=8G
+          export CCACHE_COMPILERCHECK=content
+          export CCACHE_DEPEND=1
+          ccache -z || true
+
+          export ARCH=arm64 SUBARCH=arm64
+          export LLVM=1 LLVM_IAS=1
+          export CROSS_COMPILE=aarch64-linux-gnu-
+          export CC="ccache clang"
+          export HOSTCC="ccache clang"
+          export LD=ld.lld HOSTLD=ld.lld AR=llvm-ar NM=llvm-nm
+          export OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump STRIP=llvm-strip
+          export PAHOLE="$BT_BIN/pahole"
+
+          cd "$COMMON"
+          : > .scmversion
+          if [ -f scripts/setlocalversion ]; then
+            sed -i 's/echo "-dirty"/echo ""/' scripts/setlocalversion || true
+          fi
+
+          cp arch/arm64/configs/gki_defconfig "$OUT/.config"
+          scripts/kconfig/merge_config.sh -m -O "$OUT" "$OUT/.config" "$GITHUB_WORKSPACE/configs/rmx3701_base.fragment"
+          SHORT_SHA="$(git rev-parse --short=12 HEAD)"
+          scripts/config --file "$OUT/.config" --set-str LOCALVERSION "-android12-9-o-g${SHORT_SHA}"
+          scripts/config --file "$OUT/.config" -d LOCALVERSION_AUTO
+          scripts/config --file "$OUT/.config" -d TRIM_UNUSED_KSYMS
+          scripts/config --file "$OUT/.config" -d WERROR
+          make O="$OUT" olddefconfig
+
+          if grep -q '^CONFIG_TCP_CONG_BBR3=y' "$OUT/.config"; then
+            scripts/config --file "$OUT/.config" -e DEFAULT_BBR3 --set-str DEFAULT_TCP_CONG "bbr" || true
+            make O="$OUT" olddefconfig
+          fi
+
+          export KCFLAGS="-fdebug-prefix-map=$GITHUB_WORKSPACE=. -fmacro-prefix-map=$GITHUB_WORKSPACE=. -ffile-prefix-map=$GITHUB_WORKSPACE=. -no-canonical-prefixes -Wno-error -Qunused-arguments -D__ANDROID_COMMON_KERNEL__"
+          export KBUILD_BUILD_USER="build-user"
+          export KBUILD_BUILD_HOST="build-host"
+          export KBUILD_BUILD_VERSION="1"
+
+          echo "=== Starting kernel compilation ($(nproc) threads) ==="
+          make -j"$(nproc)" O="$OUT" KCFLAGS="$KCFLAGS" Image 2>&1 | tee "$GITHUB_WORKSPACE/build.log"
+
+          if [ ! -s "$OUT/Module.symvers" ] && [ ! -s "$OUT/vmlinux.symvers" ]; then
+            echo "Running modules build to generate symvers..."
+            make -j"$(nproc)" O="$OUT" KCFLAGS="$KCFLAGS" modules 2>&1 | tail -n 50 || true
+          fi
+
+          ccache -s || true
+          ls -lh "$OUT/arch/arm64/boot/Image" "$OUT/Module.symvers" "$OUT/vmlinux.symvers" 2>/dev/null || true
+
+      - name: Step 6 — Strict Verification Gate (Image, Config, Vermagic & 3027 Device CRCs)
+        shell: bash
+        run: |
+          set -euo pipefail
+          WARN_FLAG=""
+          if [ "${{ inputs.kmi_warn_only }}" = "true" ]; then
+            WARN_FLAG="--warn-only"
+          fi
+          python3 scripts/verify_build.py \
+            --out "$GITHUB_WORKSPACE/work/kernel_platform/common/out" \
+            --device-crcs "$GITHUB_WORKSPACE/configs/device_required_crcs.tsv" \
+            --report "$GITHUB_WORKSPACE/verify_report.txt" \
+            $WARN_FLAG
+
+      - name: Step 7 — Package AnyKernel3 Zip
+        shell: bash
+        run: |
+          set -euo pipefail
+          COMMON="$GITHUB_WORKSPACE/work/kernel_platform/common"
+          OUT="$COMMON/out"
+          AK3="$GITHUB_WORKSPACE/work/AnyKernel3"
+
+          rm -rf "$AK3/.git" "$AK3/README.md"
+          cp -f "$GITHUB_WORKSPACE/anykernel/anykernel.sh" "$AK3/anykernel.sh"
+          chmod +x "$AK3/anykernel.sh"
+          cp -f "$OUT/arch/arm64/boot/Image" "$AK3/Image"
+
+          mkdir -p "$GITHUB_WORKSPACE/release"
+          ZIP_NAME="AnyKernel3-RMX3701-5.10.276-KSUN-SUSFS-${GITHUB_RUN_NUMBER}.zip"
+          (cd "$AK3" && zip -r9 "$GITHUB_WORKSPACE/release/$ZIP_NAME" .)
+          cp -f "$OUT/arch/arm64/boot/Image" "$GITHUB_WORKSPACE/release/Image"
+          cp -f "$OUT/.config" "$GITHUB_WORKSPACE/release/build.config"
+          [ -f "$OUT/Module.symvers" ] && cp -f "$OUT/Module.symvers" "$GITHUB_WORKSPACE/release/Module.symvers" || true
+          [ -f "$OUT/vmlinux.symvers" ] && cp -f "$OUT/vmlinux.symvers" "$GITHUB_WORKSPACE/release/vmlinux.symvers" || true
+          [ -f "$GITHUB_WORKSPACE/upstream_merge_report.txt" ] && cp -f "$GITHUB_WORKSPACE/upstream_merge_report.txt" "$GITHUB_WORKSPACE/release/" || true
+          [ -f "$GITHUB_WORKSPACE/optimization_report.txt" ] && cp -f "$GITHUB_WORKSPACE/optimization_report.txt" "$GITHUB_WORKSPACE/release/" || true
+          [ -f "$GITHUB_WORKSPACE/verify_report.txt" ] && cp -f "$GITHUB_WORKSPACE/verify_report.txt" "$GITHUB_WORKSPACE/release/" || true
+          sha256sum "$GITHUB_WORKSPACE/release/$ZIP_NAME" "$GITHUB_WORKSPACE/release/Image" > "$GITHUB_WORKSPACE/release/SHA256SUMS.txt"
+          ls -lh "$GITHUB_WORKSPACE/release"
+
+      - name: Upload Build Artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: RMX3701-5.10.276-KSUN-SUSFS-run-${{ github.run_number }}
+          path: |
+            release/
+            upstream_merge_report.txt
+            optimization_report.txt
+            verify_report.txt
+            build.log
+          if-no-files-found: ignore
+          retention-days: 30
+
+      - name: Publish Release (on success)
+        if: success()
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: "v5.10.276-r${{ github.run_number }}"
+          name: "RMX3701 5.10.276 LTS + KSUN + SUSFS (Build #${{ github.run_number }})"
+          body_path: verify_report.txt
+          files: |
+            release/AnyKernel3-RMX3701-5.10.276-KSUN-SUSFS-${{ github.run_number }}.zip
+            release/Image
+            release/SHA256SUMS.txt
+            release/optimization_report.txt
+            release/verify_report.txt

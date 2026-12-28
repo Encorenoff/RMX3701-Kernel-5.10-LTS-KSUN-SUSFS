@@ -1,0 +1,10 @@
+out/
+release/
+work/
+toolchain/
+.ccache/
+*.img
+*.zip
+*.log
+__pycache__/
+*.pyc
