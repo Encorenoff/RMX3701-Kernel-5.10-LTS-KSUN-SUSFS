@@ -2,7 +2,7 @@
 # Applied on top of OnePlusOSS sm8475_b_16.0.0_ace_2 gki_defconfig + android12-5.10-lts (5.10.276)
 
 # Versioning (clean KMI string, no -dirty)
-CONFIG_LOCALVERSION="-android12-9-o"
+CONFIG_LOCALVERSION="-android12-9-Obsidian"
 # CONFIG_LOCALVERSION_AUTO is not set
 # CONFIG_WERROR is not set
 

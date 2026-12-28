@@ -118,7 +118,7 @@ def main() -> int:
     if not sym_path.exists():
         sym_path = out_dir / "vmlinux.symvers"
 
-    lines = ["=== RMX3701 Post-Build Verification Report ==="]
+    lines = ["=== Obsidian Kernel (RMX3701) Post-Build Verification Report ==="]
     errors = []
 
     cfg = parse_config(cfg_path) if cfg_path.exists() else {}
@@ -137,8 +137,10 @@ def main() -> int:
         if m:
             banner = m.group(1).decode("ascii", "replace")
             lines.append(f"Kernel banner: {banner}")
-            if "5.10.276-android12-9-o" not in banner:
-                errors.append(f"UNEXPECTED kernel banner (expected 5.10.276-android12-9-o): {banner}")
+            if "5.10.276-android12-9-Obsidian" not in banner:
+                errors.append(f"UNEXPECTED kernel banner (expected 5.10.276-android12-9-Obsidian): {banner}")
+            if "(Encorenoff@Obsidian)" not in banner:
+                errors.append(f"MISSING Obsidian host branding '(Encorenoff@Obsidian)' in kernel banner: {banner}")
             if "-dirty" in banner:
                 errors.append(f"Kernel banner contains -dirty: {banner}")
         else:

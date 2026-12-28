@@ -2,7 +2,7 @@
 ### Flashes ONLY the kernel Image inside boot partition — NEVER touches userdata or filesystems!
 
 properties() { '
-kernel.string=RMX3701 5.10.276 LTS + KernelSU-Next + SUSFS v2.4.0 + BBRv3
+kernel.string=Obsidian Kernel | RMX3701 5.10.276 LTS + KernelSU-Next + SUSFS v2.4.0 + BBRv3
 do.devicecheck=0
 do.modules=0
 do.systemless=1

@@ -1,4 +1,4 @@
-name: Build RMX3701 5.10.276 LTS + KSUN + SUSFS
+name: Build Obsidian Kernel (RMX3701 5.10.276 LTS + KSUN + SUSFS)
 
 on:
   workflow_dispatch:
@@ -234,7 +234,7 @@ jobs:
           cp arch/arm64/configs/gki_defconfig "$OUT/.config"
           scripts/kconfig/merge_config.sh -m -O "$OUT" "$OUT/.config" "$GITHUB_WORKSPACE/configs/rmx3701_base.fragment"
           SHORT_SHA="$(git rev-parse --short=12 HEAD)"
-          scripts/config --file "$OUT/.config" --set-str LOCALVERSION "-android12-9-o-g${SHORT_SHA}"
+          scripts/config --file "$OUT/.config" --set-str LOCALVERSION "-android12-9-Obsidian-g${SHORT_SHA}"
           scripts/config --file "$OUT/.config" -d LOCALVERSION_AUTO
           scripts/config --file "$OUT/.config" -d TRIM_UNUSED_KSYMS
           scripts/config --file "$OUT/.config" -d WERROR
@@ -249,8 +249,8 @@ jobs:
           grep -E "^(CONFIG_TCP_CONG_BBR|CONFIG_DEFAULT_TCP_CONG|CONFIG_NET_SCH_DEFAULT|CONFIG_DEFAULT_FQ|CONFIG_DEFAULT_NET_SCH|CONFIG_OPLUS_FEATURE_|CONFIG_OPLUS_SCHED_|CONFIG_F2FS_FS_DEDUP|CONFIG_KSU|CONFIG_KSU_SUSFS=|CONFIG_LTO_CLANG)" "$OUT/.config" || true
 
           export KCFLAGS="-fdebug-prefix-map=$GITHUB_WORKSPACE=. -fmacro-prefix-map=$GITHUB_WORKSPACE=. -ffile-prefix-map=$GITHUB_WORKSPACE=. -no-canonical-prefixes -Wno-error -Qunused-arguments -D__ANDROID_COMMON_KERNEL__"
-          export KBUILD_BUILD_USER="build-user"
-          export KBUILD_BUILD_HOST="build-host"
+          export KBUILD_BUILD_USER="Encorenoff"
+          export KBUILD_BUILD_HOST="Obsidian"
           export KBUILD_BUILD_VERSION="1"
 
           echo "=== Starting kernel compilation ($(nproc) threads) ==="
@@ -292,7 +292,7 @@ jobs:
           cp -f "$OUT/arch/arm64/boot/Image" "$AK3/Image"
 
           mkdir -p "$GITHUB_WORKSPACE/release"
-          ZIP_NAME="AnyKernel3-RMX3701-5.10.276-KSUN-SUSFS-${GITHUB_RUN_NUMBER}.zip"
+          ZIP_NAME="Obsidian-RMX3701-5.10.276-KSUN-SUSFS-r${GITHUB_RUN_NUMBER}-AnyKernel3.zip"
           (cd "$AK3" && zip -r9 "$GITHUB_WORKSPACE/release/$ZIP_NAME" .)
           cp -f "$OUT/arch/arm64/boot/Image" "$GITHUB_WORKSPACE/release/Image"
           cp -f "$OUT/.config" "$GITHUB_WORKSPACE/release/build.config"
@@ -308,7 +308,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: RMX3701-5.10.276-KSUN-SUSFS-run-${{ github.run_number }}
+          name: Obsidian-RMX3701-5.10.276-KSUN-SUSFS-run-${{ github.run_number }}
           path: |
             release/
             upstream_merge_report.txt
@@ -324,10 +324,10 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: "v5.10.276-r${{ github.run_number }}"
-          name: "RMX3701 5.10.276 LTS + KSUN + SUSFS (Build #${{ github.run_number }})"
+          name: "Obsidian Kernel v5.10.276-r${{ github.run_number }} (RMX3701 + KSUN + SUSFS)"
           body_path: verify_report.txt
           files: |
-            release/AnyKernel3-RMX3701-5.10.276-KSUN-SUSFS-${{ github.run_number }}.zip
+            release/Obsidian-RMX3701-5.10.276-KSUN-SUSFS-r${{ github.run_number }}-AnyKernel3.zip
             release/Image
             release/SHA256SUMS.txt
             release/optimization_report.txt
