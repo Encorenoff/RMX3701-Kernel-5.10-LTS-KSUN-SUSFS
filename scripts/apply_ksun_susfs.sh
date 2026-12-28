@@ -119,6 +119,66 @@ else
   fi
   REMAIN_REJ="$(find . -name '*.rej' | sort)"
   if [ -n "$REMAIN_REJ" ]; then
+    # Deterministic fix for fs/stat.c vfs_statx (5.10.276 added `if (error) goto out_path;` between vfs_getattr and stat->mnt_id)
+    if [ -f "fs/stat.c.rej" ] && [ "$(echo "$REMAIN_REJ" | wc -l)" -eq 1 ]; then
+      echo "Applying deterministic SUSFS v2.4.0 fix for fs/stat.c vfs_statx..."
+      python3 - << 'PYEOF'
+from pathlib import Path
+p = Path("fs/stat.c")
+txt = p.read_text(encoding="utf-8")
+old = """retry:
+\terror = user_path_at(dfd, filename, lookup_flags, &path);
+\tif (error)
+\t\tgoto out;
+
+\terror = vfs_getattr(&path, stat, request_mask, flags);
+\tif (error)
+\t\tgoto out_path;
+\tstat->mnt_id = real_mount(path.mnt)->mnt_id;"""
+new = """retry:
+#ifdef CONFIG_KSU_SUSFS
+\tfname = getname_flags(filename, lookup_flags, NULL);
+
+\tif (likely(susfs_is_current_proc_no_su()))
+\t\tgoto orig_flow;
+
+\tif (static_branch_likely(&ksu_su_compat_enabled)) {
+\t\tif (unlikely(__ksu_is_allow_uid_for_current(current_uid().val)))
+\t\t\tksu_handle_stat(&dfd, &fname, &flags);
+\t}
+
+orig_flow:
+\terror = filename_lookup(dfd, fname, lookup_flags, &path, NULL);
+\t// no putname(fname) here as filename_lookup() has it done for us already;
+#else
+\terror = user_path_at(dfd, filename, lookup_flags, &path);
+#endif // #ifdef CONFIG_KSU_SUSFS
+\tif (error)
+\t\tgoto out;
+
+\terror = vfs_getattr(&path, stat, request_mask, flags);
+\tif (error)
+\t\tgoto out_path;
+#ifdef CONFIG_KSU_SUSFS_SUS_KSTAT
+\tif (stat->result_mask & (STATX_SUS_KSTAT_FUSE | STATX_SUS_KSTAT)) {
+\t\tstat->result_mask &= ~(STATX_SUS_KSTAT_FUSE | STATX_SUS_KSTAT);
+\t\tgoto bypass_orig_flow;
+\t}
+#endif // #ifdef CONFIG_KSU_SUSFS_SUS_KSTAT
+\tstat->mnt_id = real_mount(path.mnt)->mnt_id;
+#ifdef CONFIG_KSU_SUSFS_SUS_KSTAT
+bypass_orig_flow:
+#endif // #ifdef CONFIG_KSU_SUSFS_SUS_KSTAT"""
+assert old in txt, "Expected vfs_statx block not found in fs/stat.c!"
+txt = txt.replace(old, new, 1)
+p.write_text(txt, encoding="utf-8")
+print("Patched fs/stat.c vfs_statx cleanly!")
+PYEOF
+      rm -f fs/stat.c.rej
+      REMAIN_REJ="$(find . -name '*.rej' | sort)"
+    fi
+  fi
+  if [ -n "$REMAIN_REJ" ]; then
     echo "=== UNRESOLVED SUSFS REJECTS ==="
     for r in $REMAIN_REJ; do
       echo "--- $r ---"
