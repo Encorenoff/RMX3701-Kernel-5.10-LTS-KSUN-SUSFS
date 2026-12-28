@@ -2157,10 +2157,6 @@ static int f2fs_prepare_decomp_mem(struct decompress_io_ctx *dic,
 	if (!allow_memalloc_for_decomp(dic->sbi, pre_alloc))
 		return 0;
 
-	dic->tpages = page_array_alloc(dic->sbi, dic->cluster_size);
-	if (!dic->tpages)
-		return -ENOMEM;
-
 	for (i = 0; i < dic->cluster_size; i++) {
 		if (dic->rpages[i]) {
 			dic->tpages[i] = dic->rpages[i];
@@ -2172,11 +2168,11 @@ static int f2fs_prepare_decomp_mem(struct decompress_io_ctx *dic,
 			return -ENOMEM;
 	}
 
-	dic->rbuf = f2fs_vmap(sbi, dic->tpages, dic->cluster_size);
+	dic->rbuf = f2fs_vmap(dic->sbi, dic->tpages, dic->cluster_size);
 	if (!dic->rbuf)
 		return -ENOMEM;
 
-	dic->cbuf = f2fs_vmap(sbi, dic->cpages, dic->nr_cpages);
+	dic->cbuf = f2fs_vmap(dic->sbi, dic->cpages, dic->nr_cpages);
 	if (!dic->cbuf)
 		return -ENOMEM;
 
@@ -2223,12 +2219,6 @@ struct decompress_io_ctx *f2fs_alloc_dic(struct compress_ctx *cc)
 	if (!dic)
 		return ERR_PTR(-ENOMEM);
 
-	dic->rpages = page_array_alloc(sbi, cc->cluster_size);
-	if (!dic->rpages) {
-		kmem_cache_free(dic_entry_slab, dic);
-		return ERR_PTR(-ENOMEM);
-	}
-
 	dic->magic = F2FS_COMPRESSED_PAGE_MAGIC;
 	dic->inode = cc->inode;
 	dic->sbi = sbi;
@@ -2245,12 +2235,6 @@ struct decompress_io_ctx *f2fs_alloc_dic(struct compress_ctx *cc)
 	for (i = 0; i < dic->cluster_size; i++)
 		dic->rpages[i] = cc->rpages[i];
 	dic->nr_rpages = cc->cluster_size;
-
-	dic->cpages = page_array_alloc(sbi, dic->nr_cpages);
-	if (!dic->cpages) {
-		ret = -ENOMEM;
-		goto out_free;
-	}
 
 	if (f2fs_compress_layout(dic->inode) == COMPRESS_FIXED_INPUT) {
 		for (i = 0; i < dic->nr_cpages; i++) {
@@ -2416,22 +2400,18 @@ static void f2fs_free_dic(struct decompress_io_ctx *dic,
 	if (dic->inode && f2fs_compress_layout(dic->inode) == COMPRESS_FIXED_INPUT)
 		f2fs_release_decomp_mem(dic, bypass_destroy_callback, true);
 
-	if (dic->tpages) {
-		for (i = 0; i < dic->cluster_size; i++) {
-			if (dic->rpages[i])
-				continue;
-			if (!dic->tpages[i])
-				continue;
-			f2fs_compress_free_page(dic->tpages[i]);
-		}
-		page_array_free(sbi, dic->tpages, dic->cluster_size);
+	for (i = 0; i < dic->cluster_size; i++) {
+		if (dic->rpages[i])
+			continue;
+		if (!dic->tpages[i])
+			continue;
+		f2fs_compress_free_page(dic->tpages[i]);
 	}
 
-	if (dic->cpages) {
-		for (i = 0; i < dic->nr_cpages; i++) {
-			struct page *cpage;
+	for (i = 0; i < dic->nr_cpages; i++) {
+		struct page *cpage;
 
-			if (!dic->cpages[i])
+		if (!dic->cpages[i])
 			continue;
 
 		cpage = dic->cpages[i];
@@ -2443,12 +2423,9 @@ static void f2fs_free_dic(struct decompress_io_ctx *dic,
 			f2fs_compress_free_page(cpage);
 		}
 #else
-			f2fs_compress_free_page(cpage);
+		f2fs_compress_free_page(cpage);
 #endif
-		}
-		page_array_free(sbi, dic->cpages, dic->nr_cpages);
 	}
-	page_array_free(sbi, dic->rpages, dic->nr_rpages);
 	kmem_cache_free(dic_entry_slab, dic);
 }
 

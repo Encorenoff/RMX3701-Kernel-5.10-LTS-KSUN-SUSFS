@@ -61,7 +61,8 @@ try_patch "disable_cache_hot_buddy" "$KP/common/disable_cache_hot_buddy.patch"
 try_patch "optimized_mem_operations" "$KP/common/optimized_mem_operations.patch"
 try_patch "mem_opt_prefetch" "$KP/common/mem_opt_prefetch.patch"
 try_patch "int_sqrt" "$KP/common/int_sqrt.patch"
-try_patch "file_struct_8bytes_align" "$KP/common/file_struct_8bytes_align.patch"
+# file_struct_8bytes_align skipped if it breaks exported VFS CRCs — verify first!
+echo "[SKIPPED] file_struct_8bytes_align (guarding struct file KMI CRC)" | tee -a "$REPORT"
 
 if [ -f "$KP/common/optimise_memcmp.patch" ]; then
   sed -e 's/SYM_FUNC_START(__pi_memcmp)/SYM_FUNC_START_WEAK_PI(memcmp)/' \
