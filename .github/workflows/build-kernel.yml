@@ -246,7 +246,7 @@ jobs:
             make O="$OUT" olddefconfig
           fi
           echo "=== Checking Kconfig values after olddefconfig ==="
-          grep -E "^(CONFIG_TCP_CONG_BBR|CONFIG_DEFAULT_TCP_CONG|CONFIG_OPLUS_FEATURE_|CONFIG_OPLUS_SCHED_|CONFIG_F2FS_FS_DEDUP|CONFIG_KSU|CONFIG_KSU_SUSFS=|CONFIG_LTO_CLANG)" "$OUT/.config" || true
+          grep -E "^(CONFIG_TCP_CONG_BBR|CONFIG_DEFAULT_TCP_CONG|CONFIG_NET_SCH_DEFAULT|CONFIG_DEFAULT_FQ|CONFIG_DEFAULT_NET_SCH|CONFIG_OPLUS_FEATURE_|CONFIG_OPLUS_SCHED_|CONFIG_F2FS_FS_DEDUP|CONFIG_KSU|CONFIG_KSU_SUSFS=|CONFIG_LTO_CLANG)" "$OUT/.config" || true
 
           export KCFLAGS="-fdebug-prefix-map=$GITHUB_WORKSPACE=. -fmacro-prefix-map=$GITHUB_WORKSPACE=. -ffile-prefix-map=$GITHUB_WORKSPACE=. -no-canonical-prefixes -Wno-error -Qunused-arguments -D__ANDROID_COMMON_KERNEL__"
           export KBUILD_BUILD_USER="build-user"

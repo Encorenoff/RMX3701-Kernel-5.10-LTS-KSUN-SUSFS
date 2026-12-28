@@ -53,7 +53,7 @@ try_patch "IPv6_NAT_FIX" "$KP/common/IPv6_NAT_FIX.patch"
 echo "--- CPU / Scheduler / Memory ---" | tee -a "$REPORT"
 try_first_candidate "schedutil_5.10 (Sultan)" "$KP/common/schedutil_5.10.patch" "$KP"/common/schedutil_5.10_*.patch
 try_first_candidate "fair_5.10 (Sultan)" "$KP/common/fair_5.10.patch" "$KP"/common/fair_5.10_*.patch
-try_first_candidate "cpufreq_force_schedutil_5.10" "$KP/common/cpufreq_force_schedutil_5.10.patch" "$KP"/common/cpufreq_force_schedutil_5.10_*.patch
+echo "[SKIPPED] cpufreq_force_schedutil_5.10 (preserving native Qualcomm walt + OPLUS frame_boost)" | tee -a "$REPORT"
 try_patch "use_unlikely_wrap_cpufreq" "$KP/common/use_unlikely_wrap_cpufreq.patch"
 try_patch "adjust_cpu_scan_order" "$KP/common/adjust_cpu_scan_order.patch"
 try_patch "minimise_wakeup_time" "$KP/common/minimise_wakeup_time.patch"
