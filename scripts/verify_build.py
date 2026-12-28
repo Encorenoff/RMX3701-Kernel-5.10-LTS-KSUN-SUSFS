@@ -43,11 +43,13 @@ MANDATORY_CONFIGS = {
     "CONFIG_KSU_SUSFS_SUS_PATH": "y",
     "CONFIG_KSU_SUSFS_SUS_MOUNT": "y",
     "CONFIG_KSU_SUSFS_SUS_KSTAT": "y",
-    "CONFIG_KSU_SUSFS_TRY_UMOUNT": "y",
     "CONFIG_KSU_SUSFS_SPOOF_UNAME": "y",
+    "CONFIG_KSU_SUSFS_ENABLE_LOG": "y",
     "CONFIG_KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS": "y",
+    "CONFIG_KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG": "y",
     "CONFIG_KSU_SUSFS_OPEN_REDIRECT": "y",
     "CONFIG_KSU_SUSFS_SUS_MAP": "y",
+    "CONFIG_KSU_SUSFS_PRIORITY_UID_FILTER": "y",
     "CONFIG_TMPFS_XATTR": "y",
     "CONFIG_TMPFS_POSIX_ACL": "y",
     "CONFIG_TCP_CONG_BBR": "y",
@@ -116,6 +118,8 @@ def main() -> int:
     lines = ["=== RMX3701 Post-Build Verification Report ==="]
     errors = []
 
+    cfg = parse_config(cfg_path) if cfg_path.exists() else {}
+
     if not img_path.exists():
         errors.append(f"MISSING Image: {img_path}")
     else:
@@ -137,15 +141,33 @@ def main() -> int:
         else:
             errors.append("Could not find 'Linux version' banner in Image")
 
+        # Check vermagic inside built Image (note: Image stores vermagic string in .rodata only for modules; also check UTS_RELEASE / modinfo)
         vm = re.search(rb"vermagic=([^\x00]{10,120})", raw)
         if vm:
             vermagic = vm.group(1).decode("ascii", "replace")
             lines.append(f"Image vermagic: {vermagic}")
             if EXPECTED_VERMAGIC_FLAGS not in vermagic:
                 errors.append(f"VERMAGIC mismatch: got '{vermagic}', expected flags '{EXPECTED_VERMAGIC_FLAGS}'")
+        else:
+            # Verify via generated include/generated/utsversion.h or .config flags
+            ver_flags = []
+            if cfg.get("CONFIG_SMP") == "y":
+                ver_flags.append("SMP")
+            if cfg.get("CONFIG_PREEMPT") == "y":
+                ver_flags.append("preempt")
+            if cfg.get("CONFIG_MODULE_UNLOAD") == "y":
+                ver_flags.append("mod_unload")
+            if cfg.get("CONFIG_MODVERSIONS") == "y":
+                ver_flags.append("modversions")
+            ver_flags.append("aarch64")
+            synth = " ".join(ver_flags)
+            lines.append(f"Derived vermagic flags from .config: {synth}")
+            if synth != EXPECTED_VERMAGIC_FLAGS:
+                errors.append(f"Derived VERMAGIC flags mismatch: got '{synth}', expected '{EXPECTED_VERMAGIC_FLAGS}'")
 
     if not cfg_path.exists():
         errors.append(f"MISSING .config: {cfg_path}")
+        cfg = {}
     else:
         cfg = parse_config(cfg_path)
         bad_cfg = []
