@@ -125,6 +125,18 @@ jobs:
           git clone --depth=50 --branch oneplus/sm8475_b_16.0.0_ace_2 --single-branch \
             https://github.com/OnePlusOSS/android_kernel_common_oneplus_sm8475.git work/kernel_platform/common
 
+          echo "=== Fetching vendor/oplus/kernel/{cpu,storage} from OnePlusOSS modules repo (sparse) ==="
+          git clone --depth=1 --filter=blob:none --sparse --branch oneplus/sm8475_b_16.0.0_ace_2 --single-branch \
+            https://github.com/OnePlusOSS/android_kernel_modules_and_devicetree_oneplus_sm8475.git work/oplus_mods
+          git -C work/oplus_mods sparse-checkout set vendor/oplus/kernel/cpu vendor/oplus/kernel/storage
+          mkdir -p work/vendor/oplus/kernel
+          cp -r work/oplus_mods/vendor/oplus/kernel/cpu work/vendor/oplus/kernel/cpu
+          cp -r work/oplus_mods/vendor/oplus/kernel/storage work/vendor/oplus/kernel/storage
+          rm -rf work/oplus_mods
+          test -f work/kernel_platform/common/kernel/oplus_cpu/sched/Kconfig
+          test -f work/kernel_platform/common/drivers/soc/oplus/storage/Kconfig
+          echo "OK: OPLUS symlinks (kernel/oplus_cpu, drivers/soc/oplus/storage) resolved!"
+
           echo "=== Cloning simonpunk/susfs4ksu (${{ inputs.susfs_branch || 'gki-android12-5.10' }}) ==="
           git clone --depth=1 --branch "${{ inputs.susfs_branch || 'gki-android12-5.10' }}" \
             https://gitlab.com/simonpunk/susfs4ksu.git work/susfs4ksu
@@ -228,10 +240,13 @@ jobs:
           scripts/config --file "$OUT/.config" -d WERROR
           make O="$OUT" olddefconfig
 
+          echo "=== Saving BBRv3 default if enabled ==="
           if grep -q '^CONFIG_TCP_CONG_BBR3=y' "$OUT/.config"; then
-            scripts/config --file "$OUT/.config" -e DEFAULT_BBR3 --set-str DEFAULT_TCP_CONG "bbr" || true
+            scripts/config --file "$OUT/.config" -e DEFAULT_BBR3 --set-str DEFAULT_TCP_CONG "bbr3" || true
             make O="$OUT" olddefconfig
           fi
+          echo "=== Checking Kconfig values after olddefconfig ==="
+          grep -E "^(CONFIG_TCP_CONG_BBR|CONFIG_DEFAULT_TCP_CONG|CONFIG_OPLUS_FEATURE_|CONFIG_OPLUS_SCHED_|CONFIG_F2FS_FS_DEDUP|CONFIG_KSU|CONFIG_KSU_SUSFS=|CONFIG_LTO_CLANG)" "$OUT/.config" || true
 
           export KCFLAGS="-fdebug-prefix-map=$GITHUB_WORKSPACE=. -fmacro-prefix-map=$GITHUB_WORKSPACE=. -ffile-prefix-map=$GITHUB_WORKSPACE=. -no-canonical-prefixes -Wno-error -Qunused-arguments -D__ANDROID_COMMON_KERNEL__"
           export KBUILD_BUILD_USER="build-user"
